@@ -28,6 +28,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://spectrescan.onrender.com"),
   title: "SpectreScan: Is this contract haunted?",
   description:
     "Paste any BSC contract address and get a plain-English haunting report: honeypot flags, hidden owners, LP locks, holder concentration, with the exact source lines cited. SpectreScan is not an audit.",
@@ -36,6 +37,23 @@ export const metadata: Metadata = {
     description:
       "A ghost-hunter for smart contracts. Paste a BSC address, get a plain-English haunting report with cited evidence.",
     type: "website",
+    url: "https://spectrescan.onrender.com",
+    siteName: "SpectreScan",
+    images: [
+      {
+        url: "/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "SpectreScan: Is this contract haunted?",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "SpectreScan: Is this contract haunted?",
+    description:
+      "A ghost-hunter for smart contracts. Paste a BSC address, get a plain-English haunting report with cited evidence.",
+    images: ["/og-image.jpg"],
   },
 };
 

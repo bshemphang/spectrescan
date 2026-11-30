@@ -102,8 +102,9 @@ Registered in `.kiro/settings/mcp.json`. Smoke-tested over stdio
 ## Deployment
 
 The app is a standard Next.js app. It needs a host that allows ~60s server
-functions (a slow scan can take ~35s end to end: the 25s holder-scan
-deadline plus a 10s explainer timeout) Render's free
+functions (a scan takes ~13–28s end to end on the live fixtures, worst case
+~35s when the free log endpoint struggles: the 25s holder-scan deadline
+plus a 10s explainer timeout) Render's free
 tier works; Vercel Hobby's 10s function limit does not. Set no environment
 variables.
 

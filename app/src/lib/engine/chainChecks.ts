@@ -173,9 +173,14 @@ export async function lpBurnFinding(
       [`pair ${pair.pairAddress}`],
     );
   }
+  // Both burn addresses are read at once: the two balanceOf calls
+  // are independent, and reading them one at a time doubled the
+  // wait on a slow public RPC.
+  const balances = await Promise.all(
+    BURN_ADDRESSES.map((burn) => callBalanceOf(pair.pairAddress, burn)),
+  );
   let burned = 0n;
-  for (const burn of BURN_ADDRESSES) {
-    const bal = await callBalanceOf(pair.pairAddress, burn);
+  for (const bal of balances) {
     if (bal !== null) burned += bal;
   }
   const share = Number((burned * 10000n) / lpTotal) / 100; // percent, 2dp

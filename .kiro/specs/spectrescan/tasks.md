@@ -93,3 +93,61 @@
       Upload to YouTube and Devpost submit are entrant steps (see 27).
 - [x] 35. Kira re-reviews: upgrade review, Seance redesign review, and this
       docs review (see `~/workspace/council/meetings/spectrescan-kira-review/MEETING.md`).
+
+## Phase 9 — Features round + mobile nav (2026-11-26 to 2026-11-27, after the spec)
+- [x] 36. Explorer (`/explorer`) and registry (`/registry`): every token
+      the site has actually scanned and filed, most haunted first, with
+      search, band filter, and sorting. Curated scanned tokens only, never
+      a live ranking of the whole chain.
+- [x] 37. Wallet check (`/wallet` + `/api/wallet`): BNB balance and which
+      filed haunted tokens a wallet holds. States plainly it checks known
+      tokens only.
+- [x] 38. Watchlist (`/watchlist`): star any dossier, re-scan on open, see
+      score and band changes at a glance.
+- [x] 39. Learn (`/learn`): nine lessons, one per check, plus the three
+      filed cases with findings copied verbatim from the engine. Every
+      finding card links to its lesson.
+- [x] 40. Public API and badge: GET and POST `/api/scan`, GET `/api/badge`,
+      with docs (`/api-docs`) and curl examples.
+- [x] 41. Re-scan comparison: each dossier shows the score delta, band
+      change, and findings gained or lost against the previous scan.
+- [x] 42. Export and share: one-click markdown report download, and
+      bot-gated OpenGraph share cards.
+- [x] 43. Bulk scan (`/bulk`): up to 10 addresses in one run, with honest
+      per-token progress and partial results.
+- [x] 44. Bubble map category filters (first minter, contract, pair, burn,
+      holder) with ranks on every bubble; dossier retry when the free RPC
+      transfer-log read fails.
+- [x] 45. Mobile nav: bottom tab bar with a More sheet, active page
+      marking, button visual effects; Creepster on every page, falling
+      Kiro ghosts, audible sound toggle.
+- [x] 46. Security pass after the round: findings fixed, tests 137/137,
+      home/explorer/learn all 200, build clean.
+
+## Phase 10 — Scan latency + share metadata (2026-11-30)
+- [x] 47. Transfer-log sweep runs two lanes instead of one at a time
+      (`holders.ts`): the four 5,000-block chunks are independent ranges,
+      lanes start 300ms apart, per-chunk retries unchanged, and a failed
+      chunk stops the other lane starting new chunks. Measured on the
+      live fixture suite: SELO 36.8s to 24.6s, AGIO 34.1s to 10.7s,
+      CAKE 33.9s to 15.2s; suite total 104.7s to 50.6s. Scores unchanged
+      (SELO 100, AGIO 100, CAKE 46). The SELO dossier still fails
+      sometimes on the free log endpoint; verified that failure exists
+      on the old sequential code too, so it is endpoint flakiness, not
+      the lanes.
+- [x] 48. Scan tail parallelised (`scan.ts`, `chainChecks.ts`): the owner
+      context (owner, owner-is-contract, owner verified) is fetched
+      concurrently with the log sweep instead of after it; R7 LP burn
+      and R8 holder concentration run concurrently; the two burn-address
+      balance reads run concurrently. No extra requests, only overlap.
+- [x] 49. Dossier guard in the fixture suite (`tests/fixtures.test.ts`):
+      when the CAKE log sweep completes, the test asserts real movement
+      (over 1,000 events, first-seen block present, holders present), so
+      a chunk sweep that silently dropped chunks would fail the suite.
+      The guard only runs when the sweep completed, so free-endpoint
+      failures stay a reported unavailable, not a false red.
+- [x] 50. Share metadata: 1200x630 OpenGraph image (`public/og-image.jpg`),
+      metadataBase + Twitter large-image card (`layout.tsx`), sitemap
+      (`sitemap.ts`: static pages plus the three filed case scans) and
+      robots (`robots.ts`). Verified locally: `/sitemap.xml` and
+      `/robots.txt` return 200 with the expected URLs.

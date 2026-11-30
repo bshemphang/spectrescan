@@ -26,6 +26,23 @@ describe("live fixture scans", () => {
         expect(result.score).toBeLessThan(50);
         expect(["Resting in peace", "Mildly haunted"]).toContain(result.band);
       }
+      // Dossier guard for CAKE, the one fixture with a busy
+      // Transfer log: when the log sweep completes, the dossier
+      // must hold real movement, not an empty summary. A parallel
+      // chunk sweep that dropped or duplicated chunks would show
+      // up here as too few events or no first-seen block. The
+      // check only runs when the sweep completed, because the
+      // free log endpoint sometimes fails outright (rate limit),
+      // and that is a network mood, not a code regression: the
+      // scan already reports it as unavailable in that case.
+      if (sample.label === "CAKE") {
+        const analysis = result.dossier?.analysis;
+        if (analysis?.status === "ok" && analysis.complete) {
+          expect(analysis.summary?.eventsProcessed).toBeGreaterThan(1000);
+          expect(analysis.summary?.firstSeenBlock).not.toBeNull();
+          expect(analysis.summary?.holders.length).toBeGreaterThan(0);
+        }
+      }
     });
   }
 });

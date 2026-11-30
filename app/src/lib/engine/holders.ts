@@ -33,13 +33,22 @@ export const HOLDER_CHUNK = 5000;
 // every busy token; a longer one would risk the route timeout.
 export const HOLDER_DEADLINE_MS = 25000;
 // Pacing between chunks: PublicNode rate-limits after a couple of
-// rapid log calls. A short pause between chunks keeps the sweep
-// under its limit; a failed chunk gets two retries after longer
-// pauses before the scan gives up. PublicNode is the only free
-// endpoint that answers eth_getLogs at all (1RPC caps it, Ankr needs
-// a key, Omnia is down, the dataseeds refuse it), so riding out its
-// bursts matters more than trying another host.
+// rapid log calls. The sweep now runs two lanes (see
+// analyzeTransfers), so the pause is the stagger between lane
+// starts: the burst never hits PublicNode all at once, and each
+// lane's own requests stay seconds apart because a chunk call
+// itself takes seconds. A failed chunk gets two retries after
+// longer pauses before the scan gives up. PublicNode is the only
+// free endpoint that answers eth_getLogs at all (1RPC caps it, Ankr
+// needs a key, Omnia is down, the dataseeds refuse it), so riding
+// out its bursts matters more than trying another host.
 export const HOLDER_CHUNK_PAUSE_MS = 600;
+// Two lanes for the chunk sweep: the four chunks are independent
+// ranges, and each chunk call takes seconds against a slow public
+// endpoint, so two concurrent lanes roughly halve the sweep. One
+// lane would be the old sequential sweep; four lanes would burst
+// four heavy log calls at once and trip PublicNode's rate limit.
+export const HOLDER_LANES = 2;
 export const HOLDER_RETRY_PAUSE_MS = 1500;
 export const HOLDER_RETRY_PAUSE_2_MS = 3000;
 export const MAX_EVENTS = 50000;
@@ -276,45 +285,81 @@ export async function analyzeTransfers(
   const logs: TransferLog[] = [];
   let logsFailed = false;
   let truncated = false;
+  // The four chunks are independent ranges, so they are fetched on
+  // two lanes instead of one at a time: each chunk call takes
+  // seconds against the slow public endpoint, and two lanes roughly
+  // halve the sweep. Results land per chunk index, so the collected
+  // logs stay in block order and the summary is identical to the
+  // sequential sweep. A chunk that fails all three attempts still
+  // fails the sweep the same way: the partial logs collected so far
+  // are kept and labelled, never silently dropped.
+  const ranges: Array<{ from: number; to: number }> = [];
+  for (let from = fromBlock; from <= latest; from += HOLDER_CHUNK) {
+    ranges.push({ from, to: Math.min(from + HOLDER_CHUNK - 1, latest) });
+  }
+  const chunkResults: Array<TransferLog[] | null> = ranges.map(() => null);
+  // Once a chunk has failed all three attempts, the endpoint is
+  // rate-limiting or down, so the other lane stops starting new
+  // chunks instead of burning more heavy calls into the same limit.
+  // Its in-flight chunk still finishes, and the partial logs kept
+  // so far are reported, never dropped.
+  let chunkFailed = false;
   try {
-    for (let from = fromBlock; from <= latest; from += HOLDER_CHUNK) {
-      if (Date.now() > deadline) throw new Error("holder scan timed out");
-      const to = Math.min(from + HOLDER_CHUNK - 1, latest);
-      // Up to three attempts per chunk, with growing pauses: PublicNode
-      // rate-limits in bursts, and a longer pause usually lets it
-      // answer. The deadline still bounds the whole sweep.
-      let chunk: TransferLog[] | null = null;
-      for (let attempt = 0; attempt < 3 && chunk === null; attempt++) {
-        if (attempt > 0) {
-          await sleep(
-            attempt === 1 ? HOLDER_RETRY_PAUSE_MS : HOLDER_RETRY_PAUSE_2_MS,
-          );
-          if (Date.now() > deadline) throw new Error("holder scan timed out");
+    let next = 0;
+    const lane = async (laneIndex: number): Promise<void> => {
+      // Stagger the lanes so the burst never hits PublicNode at once.
+      if (laneIndex > 0) await sleep(laneIndex * HOLDER_CHUNK_PAUSE_MS / 2);
+      for (;;) {
+        if (chunkFailed) return;
+        const idx = next++;
+        if (idx >= ranges.length) return;
+        if (Date.now() > deadline) throw new Error("holder scan timed out");
+        const { from, to } = ranges[idx];
+        // Up to three attempts per chunk, with growing pauses:
+        // PublicNode rate-limits in bursts, and a longer pause
+        // usually lets it answer. The deadline still bounds the
+        // whole sweep.
+        let chunk: TransferLog[] | null = null;
+        for (let attempt = 0; attempt < 3 && chunk === null; attempt++) {
+          if (attempt > 0) {
+            await sleep(
+              attempt === 1 ? HOLDER_RETRY_PAUSE_MS : HOLDER_RETRY_PAUSE_2_MS,
+            );
+            if (Date.now() > deadline) throw new Error("holder scan timed out");
+          }
+          chunk = await ethGetTransferLogs(tokenAddress, from, to);
         }
-        chunk = await ethGetTransferLogs(tokenAddress, from, to);
+        if (chunk === null) {
+          chunkFailed = true;
+          throw new Error("eth_getLogs failed");
+        }
+        chunkResults[idx] = chunk;
       }
-      if (chunk === null) throw new Error("eth_getLogs failed");
+    };
+    const settled = await Promise.allSettled(
+      Array.from({ length: HOLDER_LANES }, (_, i) => lane(i)),
+    );
+    for (const chunk of chunkResults) {
+      if (!chunk) continue;
       for (const log of chunk) {
         if (logs.length >= MAX_EVENTS) {
           truncated = true;
-          throw new Error("event cap reached");
+          break;
         }
         logs.push(log);
       }
-      if (from + HOLDER_CHUNK <= latest) {
-        await sleep(HOLDER_CHUNK_PAUSE_MS);
-      }
+      if (truncated) break;
     }
-  } catch (e) {
-    // A failed chunk, the deadline, or the event cap: the scan is
-    // incomplete. The caller keeps whatever was collected for the
-    // dossier (labelled partial) while the holder finding falls back
-    // to the pair-share proxy, exactly as before. The event cap is
-    // not a failure: the scan collected logs up to the cap, and the
-    // UI must say "event cap", not "stopped early".
-    if (!(e instanceof Error && e.message === "event cap reached")) {
-      logsFailed = true;
-    }
+    const failed = settled.find((s) => s.status === "rejected");
+    if (failed) throw (failed as PromiseRejectedResult).reason;
+  } catch {
+    // A failed chunk or the deadline: the scan is incomplete. The
+    // caller keeps whatever was collected for the dossier (labelled
+    // partial) while the holder finding falls back to the pair-share
+    // proxy, exactly as before. The event cap is not a failure: the
+    // scan collected logs up to the cap, and the UI must say "event
+    // cap", not "stopped early".
+    logsFailed = true;
   }
 
   // First-seen timestamp: one block read, best effort.

@@ -122,6 +122,30 @@ export async function scanContract(rawAddress: string): Promise<ScanResult> {
   if (sourcify) sources.sourcify = true;
   if (pairs) sources.dexscreener = true;
 
+  // Owner context: started before the Transfer-log sweep and
+  // awaited after it. It needs none of the dossier data, so its
+  // round trips overlap the slow sweep instead of queuing behind
+  // it. Started as a promise here, never awaited until the sweep
+  // is done, so a slow owner read cannot delay the sweep either.
+  const ownerContextPromise = (async () => {
+    const owner = await callOwner(address);
+    let ownerIsContract: boolean | null = null;
+    let ownerVerified = false;
+    if (owner && owner !== ZERO_ADDRESS) {
+      ownerIsContract = await isContract(owner);
+      if (ownerIsContract === true) {
+        // The owner may be the token contract itself (self-owned);
+        // its Sourcify status is already known from the token fetch
+        // above, so skip the duplicate request and reuse it.
+        ownerVerified =
+          owner.toLowerCase() === address.toLowerCase()
+            ? sourcify !== null
+            : (await getSourcifySource(owner)) !== null;
+      }
+    }
+    return { owner, ownerIsContract, ownerVerified };
+  })();
+
   // One Transfer-log scan feeds the whole dossier (bubble map,
   // flow, first seen, first minter). The R8 holder-concentration
   // finding is a separate pair-share proxy and does not use these
@@ -134,21 +158,8 @@ export async function scanContract(rawAddress: string): Promise<ScanResult> {
 
   // Owner context: fetched once, reused by the owner check and by the
   // mintable downgrade below.
-  const owner = await callOwner(address);
-  let ownerIsContract: boolean | null = null;
-  let ownerVerified = false;
-  if (owner && owner !== ZERO_ADDRESS) {
-    ownerIsContract = await isContract(owner);
-    if (ownerIsContract === true) {
-      // The owner may be the token contract itself (self-owned); its
-      // Sourcify status is already known from the token fetch above,
-      // so skip the duplicate request and reuse it.
-      ownerVerified =
-        owner.toLowerCase() === address.toLowerCase()
-          ? sourcify !== null
-          : (await getSourcifySource(owner)) !== null;
-    }
-  }
+  const { owner, ownerIsContract, ownerVerified } =
+    await ownerContextPromise;
 
   // R1 — verification status.
   const verificationStatus = sourcify ? sourcify.status : "none";
@@ -199,22 +210,16 @@ export async function scanContract(rawAddress: string): Promise<ScanResult> {
     });
   }
 
-  // R7 — LP burn share.
-  try {
-    findings.push(await lpBurnFinding(address, pairs));
-  } catch {
-    // lpBurnFinding already degrades to "unknown" internally; this is a
-    // last-resort guard so the scan never throws.
-  }
-
-  // R8 — holder concentration (log scan with pair-share fallback).
-  try {
-    findings.push(
-      await holderConcentrationFinding(analysis, address, pairs),
-    );
-  } catch {
-    // Same guard as above.
-  }
+  // R7 and R8 both read pair balances and neither needs the
+  // other's result, so they run concurrently instead of queuing.
+  // Each degrades to "unknown" internally on failure; the outer
+  // catch is a last-resort guard so the scan never throws.
+  const [lpBurn, holderConcentration] = await Promise.all([
+    lpBurnFinding(address, pairs).catch(() => null),
+    holderConcentrationFinding(analysis, address, pairs).catch(() => null),
+  ]);
+  if (lpBurn) findings.push(lpBurn);
+  if (holderConcentration) findings.push(holderConcentration);
 
   // R9 — pair health.
   findings.push(...pairHealthFindings(pairs));
