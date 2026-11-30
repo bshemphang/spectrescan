@@ -32,17 +32,16 @@ export const HOLDER_CHUNK = 5000;
 // 60 seconds. A shorter deadline would cut the dossier short on
 // every busy token; a longer one would risk the route timeout.
 export const HOLDER_DEADLINE_MS = 25000;
-// Pacing between chunks: PublicNode rate-limits after a couple of
-// rapid log calls. The sweep now runs two lanes (see
-// analyzeTransfers), so the pause is the stagger between lane
-// starts: the burst never hits PublicNode all at once, and each
-// lane's own requests stay seconds apart because a chunk call
-// itself takes seconds. A failed chunk gets two retries after
-// longer pauses before the scan gives up. PublicNode is the only
-// free endpoint that answers eth_getLogs at all (1RPC caps it, Ankr
-// needs a key, Omnia is down, the dataseeds refuse it), so riding
-// out its bursts matters more than trying another host.
-export const HOLDER_CHUNK_PAUSE_MS = 600;
+// Pacing between lanes: PublicNode rate-limits after a couple of
+// rapid log calls, and the limit clears after a couple of seconds.
+// Measured 2026-12-01: calls 2s apart on the second PublicNode host
+// succeeded 6 of 6, calls 0.8s apart succeeded about 2 of 9, so the
+// two lanes start 1.5s apart instead of 0.3s. A failed chunk gets
+// two retries after longer pauses before the scan gives up. The two
+// PublicNode hosts are the only free endpoints that answer
+// eth_getLogs at all (see LOG_RPC_URLS in fetchers.ts), so riding
+// out their bursts matters more than trying another host.
+export const HOLDER_LANE_STAGGER_MS = 1500;
 // Two lanes for the chunk sweep: the four chunks are independent
 // ranges, and each chunk call takes seconds against a slow public
 // endpoint, so two concurrent lanes roughly halve the sweep. One
@@ -308,7 +307,7 @@ export async function analyzeTransfers(
     let next = 0;
     const lane = async (laneIndex: number): Promise<void> => {
       // Stagger the lanes so the burst never hits PublicNode at once.
-      if (laneIndex > 0) await sleep(laneIndex * HOLDER_CHUNK_PAUSE_MS / 2);
+      if (laneIndex > 0) await sleep(laneIndex * HOLDER_LANE_STAGGER_MS);
       for (;;) {
         if (chunkFailed) return;
         const idx = next++;

@@ -43,6 +43,20 @@ describe("live fixture scans", () => {
           expect(analysis.summary?.holders.length).toBeGreaterThan(0);
         }
       }
+      // Dossier guard for SELO, the quiet fixture: it had zero
+      // Transfer events in the last 20,000 blocks when probed
+      // 2026-12-01, so a completed sweep must still return a real
+      // summary and window, not a null summary. An empty dossier is
+      // a true fact about the token, and only a failed sweep may
+      // report the dossier as unavailable.
+      if (sample.label === "SELO") {
+        const analysis = result.dossier?.analysis;
+        if (analysis?.status === "ok" && analysis.complete) {
+          expect(analysis.summary).not.toBeNull();
+          expect(analysis.window).not.toBeNull();
+          expect(analysis.summary?.eventsProcessed).toBeGreaterThanOrEqual(0);
+        }
+      }
     });
   }
 });

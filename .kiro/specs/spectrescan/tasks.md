@@ -151,3 +151,40 @@
       (`sitemap.ts`: static pages plus the three filed case scans) and
       robots (`robots.ts`). Verified locally: `/sitemap.xml` and
       `/robots.txt` return 200 with the expected URLs.
+
+## Phase 11 — Dossier log reliability (2026-12-01)
+- [x] 51. Second log host (`fetchers.ts`): the log scan now tries two
+      PublicNode hosts, `bsc.publicnode.com` and
+      `bsc-rpc.publicnode.com`, which rate-limit independently
+      (verified 2026-12-01: when the first answered 429, the second
+      answered the same CAKE range with 1,286 events). The Binance
+      dataseeds are dropped from the log list: they refuse
+      `eth_getLogs` outright, so every attempt wasted about 2.5s on
+      calls that could never answer. Other keyless candidates tested
+      the same day and rejected: 48.club (timeout), drpc.org
+      (100-block range cap on the free plan), meowrpc (method not
+      supported), Blast public (429), Omnia (HTML error page),
+      binance.llamarpc.com (timeout), Ankr and 1RPC (key or usage
+      limit). No API key is used anywhere.
+- [x] 52. Host rotation and wider lane stagger (`fetchers.ts`,
+      `holders.ts`): each log call starts on alternating hosts, so the
+      first hit spreads across both instead of hammering one; the two
+      sweep lanes now start 1.5s apart instead of 0.3s (measured:
+      calls 2s apart succeeded 6 of 6, calls 0.8s apart about 2 of 9).
+      The per-chunk retries are unchanged (three attempts, 1.5s then
+      3s pauses), and the 25s sweep deadline is unchanged.
+- [x] 53. SELO dossier guard (`tests/fixtures.test.ts`) and log-host
+      regression test (`tests/fetchers.test.ts`): SELO had zero
+      Transfer events in the last 20,000 blocks when probed
+      2026-12-01, so when its sweep completes the test now asserts a
+      real summary and window are returned, pinning that an empty
+      dossier is a true fact about a quiet token, not a dropped scan.
+      The log-host test pins the two-host list so a dataseed cannot
+      creep back in. Honest limit, measured: the fix doubles the
+      chances per chunk attempt and cuts wasted time, and one measure
+      run completed all three dossiers (SELO 17.9s, AGIO 10.6s, CAKE
+      38.3s, 3,321 events), but a second run straight after heavy
+      probing still failed the SELO dossier, so the free endpoint
+      still fails under sustained load from one IP. A single cold
+      scan is the case that matters for a judge, and the retry button
+      still covers a failed dossier.

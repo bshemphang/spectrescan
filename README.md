@@ -128,9 +128,12 @@ LICENSE  README.md  KIRO_USAGE.md
   owner/balanceOf), `eth_getCode`, `eth_blockNumber`, `eth_getStorageAt`
   (proxy slots), and `eth_getLogs` for the dossier. Four endpoints with
   fallback and retry; Binance dataseeds refuse `eth_getLogs` outright
-  (verified 2026-11-08 and again 2026-11-26), so the log scan tries
-  PublicNode first, in 5,000-block chunks with pacing and up to three
-  attempts per chunk (1.5s then 3s pauses). When the log read fails, the dossier says data unavailable and
+  (verified 2026-11-08 and again 2026-11-26), so the log scan uses two
+  PublicNode hosts (`bsc.publicnode.com` and `bsc-rpc.publicnode.com`,
+  which rate-limit independently), in 5,000-block chunks on two lanes
+  with a 1.5s stagger and up to three attempts per chunk (1.5s then 3s
+  pauses). Each log call starts on alternating hosts so the first hit
+  spreads across both. When the log read fails, the dossier says data unavailable and
   never invents holders. The R8 holder check stays a pair-share proxy
   per the design doc: a 20,000-block window of movement is not a holder
   list, and scoring it as one would misread large tokens.

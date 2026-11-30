@@ -4,7 +4,7 @@
 // and symbol().
 
 import { describe, expect, it } from "vitest";
-import { decodeString } from "../src/lib/engine/fetchers";
+import { decodeString, LOG_RPC_URLS } from "../src/lib/engine/fetchers";
 
 function bytes32Hex(ascii: string): string {
   const hex = Buffer.from(ascii, "ascii").toString("hex");
@@ -38,5 +38,22 @@ describe("decodeString", () => {
 
   it("returns null for an all-zero bytes32", () => {
     expect(decodeString(`0x${"00".repeat(32)}`)).toBeNull();
+  });
+});
+
+describe("LOG_RPC_URLS", () => {
+  it("lists both PublicNode log hosts and no dataseed", () => {
+    // The Binance dataseeds refuse eth_getLogs outright, so a log
+    // read that cycles through them wastes most of its attempt time
+    // on calls that can never answer. The two PublicNode hosts
+    // rate-limit independently, so each attempt gets two real
+    // chances instead of one.
+    expect(LOG_RPC_URLS).toEqual([
+      "https://bsc.publicnode.com",
+      "https://bsc-rpc.publicnode.com",
+    ]);
+    for (const url of LOG_RPC_URLS) {
+      expect(url).not.toContain("bnbchain.org");
+    }
   });
 });

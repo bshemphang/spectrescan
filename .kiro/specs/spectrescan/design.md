@@ -54,11 +54,14 @@ the Frankenstein point: one deterministic brain, two bodies.
      `owner()` (if present), pair LP `balanceOf(burn addresses)` (R5–R7),
      `eth_getCode` (EOA + proxy), `eth_getStorageAt` (proxy slots).
 3. Run the dossier log scan (`analyzeTransfers`): Transfer logs for the
-   last 20,000 blocks in 5,000-block chunks against PublicNode, up to
-   three attempts per chunk, 25s deadline, 50,000-event cap. The four
-   chunks are independent ranges, so they are fetched on two lanes
-   (300ms stagger, a failed chunk stops the other lane starting new
-   chunks). The owner context (owner, owner-is-contract, owner
+   last 20,000 blocks in 5,000-block chunks against two PublicNode
+   hosts (`bsc.publicnode.com`, `bsc-rpc.publicnode.com`), up to
+   three attempts per chunk, 25s deadline, 50,000-event cap. Each log
+   call tries both hosts in order and starts on alternating hosts, so
+   a rate limit on one host fails over to the other and the first hit
+   spreads across both. The four chunks are independent ranges, so
+   they are fetched on two lanes (1.5s stagger, a failed chunk stops
+   the other lane starting new chunks). The owner context (owner, owner-is-contract, owner
    verified) is fetched concurrently with this sweep, and the R7/R8
    pair-balance reads run concurrently with each other. Feeds the
    bubble map, transfer flow, first seen, and first minter — never the

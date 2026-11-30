@@ -16,16 +16,37 @@ const RPC_URLS = [
 // eth_getLogs is the odd one out: the Binance dataseeds refuse it
 // outright ("limit exceeded", even for a 500-block range), and the
 // other public endpoints either time out, block it, or rate-limit.
-// Only bsc.publicnode.com answers logs at all, and it rate-limits
-// after a couple of rapid calls. So log reads try PublicNode first
-// (one attempt each: a rate-limit error is not fixed by an immediate
-// retry) and the dataseeds only as a fast-failing fallback.
-const LOG_RPC_URLS = [
+// Two PublicNode hosts answer logs, and they rate-limit
+// independently: when bsc.publicnode.com answers 429 (-32005), the
+// sibling bsc-rpc.publicnode.com often answers the same range, and
+// vice versa. So log reads try both hosts in order, one attempt
+// each, and never waste a call on a dataseed. Verified 2026-12-01:
+// bsc-rpc.publicnode.com answered CAKE 1337 events three rounds in
+// a row at 2s spacing, while the dataseeds refused again. Other
+// keyless candidates tested the same day and rejected: 48.club
+// (12s timeout), drpc.org (100-block range cap on the free plan),
+// meowrpc (method not supported), Blast public (429), Omnia (HTML
+// error page), binance.llamarpc.com (timeout), Ankr and 1RPC (key or usage
+// limit). No API key is used anywhere.
+export const LOG_RPC_URLS = [
   "https://bsc.publicnode.com",
-  "https://bsc-dataseed1.bnbchain.org",
-  "https://bsc-dataseed2.bnbchain.org",
-  "https://bsc-dataseed.bnbchain.org",
+  "https://bsc-rpc.publicnode.com",
 ];
+
+// Rotate the starting host on every log call: the two PublicNode
+// hosts rate-limit independently, and a chunk attempt tries both
+// hosts in order, so starting every attempt on the same host would
+// hammer it first while the other idles. Rotating spreads the
+// first hit across both hosts, and a host that just rate-limited
+// gets a breather while the other is tried first. Measured
+// 2026-12-01: alternating hosts with 2s spacing completed 3 of 4
+// CAKE chunks on first try, against about 2 of 9 when calls ran
+// 0.8s apart on one host.
+let logHostRotation = 0;
+function nextLogUrls(): string[] {
+  const start = logHostRotation++ % LOG_RPC_URLS.length;
+  return [...LOG_RPC_URLS.slice(start), ...LOG_RPC_URLS.slice(0, start)];
+}
 
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -201,7 +222,7 @@ export async function ethGetLogs(
         },
       ],
       10000,
-      { urls: LOG_RPC_URLS, attempts: 1 },
+      { urls: nextLogUrls(), attempts: 1 },
     )) as Array<{ topics: string[]; data: string }>;
     return Array.isArray(result) ? result : null;
   } catch {
@@ -234,7 +255,7 @@ export async function ethGetTransferLogs(
         },
       ],
       10000,
-      { urls: LOG_RPC_URLS, attempts: 1 },
+      { urls: nextLogUrls(), attempts: 1 },
     )) as Array<{ topics?: string[]; data?: string; blockNumber?: string }>;
     if (!Array.isArray(result)) return null;
     return result
