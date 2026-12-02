@@ -6,6 +6,7 @@
 // never reads as an audit.
 
 import type { ScanResult } from "@/lib/engine/types";
+import { buildScoreBreakdown } from "@/lib/scoreBreakdown";
 import { formatAmount, formatShare, shortAddress } from "@/lib/format";
 
 // Escape user-controlled text for markdown: a token name, finding
@@ -46,6 +47,28 @@ export function buildMarkdownReport(result: ScanResult): string {
       lines.push(result.explanation);
       lines.push("");
     }
+    lines.push("## Why this score");
+    lines.push("");
+    lines.push(
+      "Each finding adds a fixed number of points by severity: critical 75, high 50, medium 12, low 5, info 0. The score is the sum, capped at 100.",
+    );
+    lines.push("");
+    const breakdown = buildScoreBreakdown(result.findings);
+    for (const row of breakdown.rows) {
+      lines.push(`- ${row.check} ${mdEscape(row.title)} (${row.severity}, +${row.weight})`);
+    }
+    if (breakdown.rows.length === 0) {
+      lines.push("- No finding added points.");
+    }
+    lines.push(
+      `Total: ${breakdown.total}${breakdown.capped ? ", capped at 100" : ""}. Score: ${breakdown.score} / 100 (${result.band}).`,
+    );
+    if (breakdown.zeroPointCount > 0) {
+      lines.push(
+        `${breakdown.zeroPointCount} ${breakdown.zeroPointCount === 1 ? "finding" : "findings"} added 0 points.`,
+      );
+    }
+    lines.push("");
     lines.push("## Findings");
     lines.push("");
     if (result.findings.length === 0) {

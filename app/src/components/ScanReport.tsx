@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import GhostMeter from "./GhostMeter";
 import FindingCard from "./FindingCard";
+import ScoreBreakdown from "./ScoreBreakdown";
 import IdentityCard from "./IdentityCard";
 import BubbleMap from "./BubbleMap";
 import TransferFlow from "./TransferFlow";
@@ -590,6 +591,8 @@ export default function ScanReport({
           {dossierRetryBlock}
         </section>
       )}
+
+      <ScoreBreakdown findings={result.findings} />
 
       <section aria-labelledby="findings-heading" className="mt-10">
         <h2
